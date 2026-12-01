@@ -32,6 +32,8 @@
   .msg.defendant .bubble { background:#e7eef5; }
   .msg.witness .bubble { background:#e9f3e6; }
   .msg.violation .bubble { background:#fdecea; border:1px solid #f3b8b2; color:var(--warn); }
+  .msg.advice .bubble { background:#eef6ee; border:1px solid #b9dcb9; color:#24502a; }
+  .msg.advice .who { color:#2f6b37; font-weight:bold; }
   .msg.system { max-width:100%; text-align:center; }
   .msg.system .bubble { background:none; color:var(--muted); font-size:13px; }
   form { display:flex; gap:8px; margin-top:8px; }
@@ -93,8 +95,9 @@ const $ = (id) => document.getElementById(id);
 function addMessages(msgs) {
   for (const m of msgs) {
     const div = document.createElement("div");
-    div.className = "msg " + (m.kind === "violation" ? "violation" : m.kind === "system" ? "system" : m.role);
-    const who = m.kind === "violation" ? "⚠ 審判長提醒" : m.kind === "system" ? "" : m.speaker;
+    div.className = "msg " + (["violation", "advice", "system"].includes(m.kind) ? m.kind : m.role);
+    const who = m.kind === "violation" ? "⚠ 審判長提醒" : m.kind === "advice" ? "💡 審判長的建議"
+              : m.kind === "system" ? "" : m.speaker;
     if (who) { const w = document.createElement("div"); w.className = "who"; w.textContent = who; div.appendChild(w); }
     const b = document.createElement("div"); b.className = "bubble"; b.textContent = m.text; div.appendChild(b);
     $("chat").appendChild(div);
