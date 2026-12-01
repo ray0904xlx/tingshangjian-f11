@@ -44,8 +44,9 @@ class TestF11(unittest.TestCase):
         for t in ["我是林小安", "請求被告返還押金3萬元", "沒有意見"]:
             s.turn(t)
         self.assertEqual(s.stage.key, "EVIDENCE")
-        out = s.turn("提出原證1租約")                   # 沒準備的證物 → 提醒去證物補充
-        self.assertEqual(out[-1]["kind"], "violation")
+        out = s.turn("提出原證1租約")                   # 沒準備的證物 → 糾正＋建議去證物補充
+        self.assertEqual(out[-2]["kind"], "violation")
+        self.assertEqual(out[-1]["kind"], "advice")
         self.assertIn("證物補充", out[-1]["text"])
         s.add_evidence("原證1")
         self.assertIn("原證1", s.owned)
@@ -68,8 +69,10 @@ class TestF11(unittest.TestCase):
         s.turn("沒有意見。")
         self.assertEqual(s.stage.key, "EVIDENCE")
 
-        out = s.turn("提出原證9")                # 不存在的證物 → 違規提醒，不算回合
-        self.assertEqual(out[-1]["kind"], "violation")
+        out = s.turn("提出原證9")                # 不存在的證物 → 糾正＋建議，不算回合
+        self.assertEqual(out[-2]["kind"], "violation")
+        self.assertEqual(out[-1]["kind"], "advice")
+        self.assertIn("原證3", out[-1]["text"])
         self.assertEqual(s.stage_turns, 0)
 
         s.turn("提出原證3入住照片和原證4 LINE 對話。")
@@ -88,6 +91,32 @@ class TestF11(unittest.TestCase):
         self.assertEqual(s.stage.key, "CLOSED")
         self.assertTrue(s.finished)
         self.assertEqual(s.violations, 1)
+
+    def test_bad_answer_gets_advice(self):
+        """亂回答時，審判長除了糾正，還會給建議和範例說法。"""
+        s = new_session()
+        s.turn("我是林小安")
+        out = s.turn("我覺得房東很過分啦")
+        self.assertEqual(s.stage.key, "CLAIMS")
+        self.assertEqual(out[-1]["kind"], "advice")
+        self.assertIn("可以這樣說", out[-1]["text"])
+        self.assertEqual(s.advice_count, 1)
+
+    def test_llm_violation_without_advice_gets_default(self):
+        """AI 只糾正沒給建議時，系統自動補上該階段的範例說法。"""
+        fake = lambda s, t: {"replies": [{"role": "judge", "text": "請回到程序。"}],
+                             "stage_done": False, "violation": "原告，現在不是辯論的時候。"}
+        s = new_session(fake)
+        out = s.turn("房東是壞人！")
+        self.assertEqual([m["kind"] for m in out[1:]], ["violation", "speech", "advice"])
+        self.assertIn("林小安", out[-1]["text"])
+
+    def test_llm_advice_passes_through(self):
+        fake = lambda s, t: {"replies": [{"role": "judge", "text": "請說明。"}], "stage_done": False,
+                             "violation": "原告，請說清楚。", "advice": "可以這樣說：『我是林小安。』"}
+        s = new_session(fake)
+        out = s.turn("嗯嗯")
+        self.assertEqual(out[-1]["text"], "可以這樣說：『我是林小安。』")
 
     def test_stage_turn_limit(self):
         s = new_session()
