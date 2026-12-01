@@ -6,15 +6,52 @@ from app.llm import build_system_prompt, build_user_prompt
 from app.mock_llm import mock_respond
 
 
-def new_session():
-    s = CourtSession(load_case("rent_deposit_01"), mock_respond)
+PREP_ANSWER = "我有匯款紀錄、入住時拍的照片，還有跟房東的 LINE 對話。"
+
+
+def new_session(provider=mock_respond, prep=True):
+    s = CourtSession(load_case("rent_deposit_01"), provider)
     s.start()
+    if prep:
+        s.turn(PREP_ANSWER)   # 開庭前準備：說出手上的證據
     return s
 
 
 class TestF11(unittest.TestCase):
     def test_evidence_id_parsing(self):
         self.assertEqual(find_evidence_ids("提出原證３和原證 一，還有被證1"), ["原證3", "原證1", "被證1"])
+
+    def test_prep_registers_evidence(self):
+        s = new_session(prep=False)
+        self.assertEqual(s.stage.key, "PREP")
+        out = s.turn(PREP_ANSWER)
+        self.assertEqual(s.owned, ["原證2", "原證3", "原證4"])
+        self.assertEqual(out[1]["role"], "clerk")
+        self.assertIn("證物補充", out[1]["text"])
+        self.assertEqual(s.stage.key, "IDENTITY")
+        st = s.state()
+        self.assertEqual([e["id"] for e in st["evidence"] if not e["owned"]], ["原證1"])
+
+    def test_prep_unknown_evidence(self):
+        s = new_session(prep=False)
+        out = s.turn("我只有一段錄音")
+        self.assertEqual(s.owned, [])
+        self.assertIn("錄音", out[1]["text"])
+        self.assertIn("不在本案", out[1]["text"])
+
+    def test_supplement_add_and_block(self):
+        s = new_session()
+        for t in ["我是林小安", "請求被告返還押金3萬元", "沒有意見"]:
+            s.turn(t)
+        self.assertEqual(s.stage.key, "EVIDENCE")
+        out = s.turn("提出原證1租約")                   # 沒準備的證物 → 提醒去證物補充
+        self.assertEqual(out[-1]["kind"], "violation")
+        self.assertIn("證物補充", out[-1]["text"])
+        s.add_evidence("原證1")
+        self.assertIn("原證1", s.owned)
+        out = s.turn("提出原證1租約")
+        self.assertNotEqual(out[-1]["kind"], "violation")
+        self.assertIn("原證1", s.presented)
 
     def test_full_hearing(self):
         s = new_session()
@@ -63,16 +100,14 @@ class TestF11(unittest.TestCase):
         fake = lambda s, t: {"replies": [{"role": "witness", "text": "我作證"},
                                          {"role": "defendant", "text": "我反對"},
                                          {"role": "judge", "text": "好"}], "stage_done": False}
-        s = CourtSession(load_case("rent_deposit_01"), fake)
-        s.start()
+        s = new_session(fake)
         out = s.turn("林小安")
         self.assertEqual([m["role"] for m in out], ["plaintiff", "judge"])
 
     def test_llm_error_is_handled(self):
         def boom(s, t):
             raise TimeoutError("timeout")
-        s = CourtSession(load_case("rent_deposit_01"), boom)
-        s.start()
+        s = new_session(boom)
         out = s.turn("林小安")
         self.assertEqual(out[-1]["kind"], "system")
         self.assertEqual(s.stage_turns, 0)
