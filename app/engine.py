@@ -59,6 +59,9 @@ class CourtSession:
         self.scratch = {}                 # 給 mock 記錄狀態用
         self.finished = False
         self.evidence_ids = {e["id"] for e in case["evidence"]}
+        self.evidence = {e["id"]: e for e in case["evidence"]}
+        self.plaintiff_ids = [e["id"] for e in case["evidence"] if e["owner"] == "plaintiff"]
+        self.owned = []                   # 原告開庭前說要提出、或從「證物補充」加入的證物
 
     # ---------- 基本屬性 ----------
     @property
@@ -93,6 +96,14 @@ class CourtSession:
         if not text:
             return []
         out = [self._say("plaintiff", text)]
+
+        # 0) 開庭前準備：由程式比對使用者提到的證物，不交給 AI
+        if self.stage.key == "PREP":
+            out += self._handle_prep(text)
+            self.stage_idx += 1
+            self.stage_turns = 0
+            out += self._enter_stage()
+            return out
 
         # 1) 規則檢查：違規就由審判長提醒，不呼叫 AI、不算回合
         rule_violation = self._check_rules(text)
@@ -136,6 +147,16 @@ class CourtSession:
             out += self._enter_stage()
         return out
 
+    def add_evidence(self, eid: str) -> list:
+        """從「證物補充」把證物加入自己的證物清單。"""
+        e = self.evidence.get(eid)
+        if not e or e["owner"] != "plaintiff":
+            return [self._say("system", f"找不到可以加入的證物「{eid}」。", "system")]
+        if eid in self.owned:
+            return []
+        self.owned.append(eid)
+        return [self._say("system", f"已將{eid}{e['name']}加入你的證物清單，開庭時可以提出。", "system")]
+
     def state(self) -> dict:
         return {
             "session_id": self.id,
@@ -148,8 +169,11 @@ class CourtSession:
                       "hint": self.stage.user_hint, "index": self.stage_idx},
             "stages": [{"key": s.key, "name": s.name} for s in STAGES],
             "evidence": [{"id": e["id"], "name": e["name"], "owner": e["owner"],
-                          "presented": e["id"] in self.presented}
+                          "presented": e["id"] in self.presented,
+                          "owned": e["owner"] == "defendant" or e["id"] in self.owned,
+                          "why": e.get("why", "")}
                          for e in self.case["evidence"]],
+            "prep_done": self.stage.key != "PREP",
             "witness": self.case["witness"]["name"],
             "witness_sworn": self.witness_sworn,
             "violations": self.violations,
@@ -158,7 +182,7 @@ class CourtSession:
 
     # ---------- 內部 ----------
     def _enter_stage(self) -> list:
-        msgs = [self._say("judge", self.stage.opening(self.case))]
+        msgs = [self._say(self.stage.speaker, self.stage.opening(self.case))]
         if self.stage.key == "CLOSED":
             self.finished = True
             msgs.append(self._say("system",
@@ -173,7 +197,39 @@ class CourtSession:
             if eid not in self.evidence_ids:
                 return (f"原告，卷內沒有「{eid}」這項證物。開庭時只能引用已經提出到法院的證據，"
                         f"不能提出不存在的證物。")
+            if eid in self.plaintiff_ids and eid not in self.owned:
+                e = self.evidence[eid]
+                return (f"原告，你在開庭前沒有說要提出「{eid}{e['name']}」。"
+                        f"如果需要，請先從右邊「證物補充」把它加入證物清單。")
         return None
+
+    GENERIC_EVIDENCE = ["錄音", "錄影", "影片", "發票", "診斷書", "存證信函", "估價單"]
+
+    def _handle_prep(self, text: str) -> list:
+        """開庭前準備：比對使用者提到哪些證物，其餘放進「證物補充」。"""
+        found = [eid for eid in find_evidence_ids(text) if eid in self.plaintiff_ids]
+        for eid in self.plaintiff_ids:
+            e = self.evidence[eid]
+            if eid not in found and any(k in text for k in e.get("keywords", [])):
+                found.append(eid)
+        for eid in found:
+            if eid not in self.owned:
+                self.owned.append(eid)
+        missing = [eid for eid in self.plaintiff_ids if eid not in self.owned]
+        unknown = [w for w in self.GENERIC_EVIDENCE if w in text]
+
+        parts = []
+        if found:
+            names = "、".join(f"{eid}{self.evidence[eid]['name']}" for eid in found)
+            parts.append(f"好的，已登記你要提出的證物：{names}。")
+        else:
+            parts.append("目前沒有對應到本案卷內的證物。")
+        if unknown:
+            parts.append(f"你提到的{'、'.join(unknown)}不在本案的案件資料裡，教學模擬只能使用案件中的證據。")
+        if missing:
+            parts.append(f"另外整理了 {len(missing)} 項你沒提到、但可能用得到的證物，放在右邊「證物補充」，"
+                         f"點「加入」就能在開庭時使用。")
+        return [self._say("clerk", "".join(parts))]
 
     def _sanitize(self, result) -> dict:
         """AI 輸出只保留目前階段允許的角色，避免跳脫程序。"""

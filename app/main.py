@@ -21,6 +21,10 @@ class Turn(BaseModel):
     text: str
 
 
+class AddEvidence(BaseModel):
+    id: str
+
+
 def _get(sid: str) -> CourtSession:
     if sid not in SESSIONS:
         raise HTTPException(404, "找不到這場模擬開庭")
@@ -52,6 +56,12 @@ def create_session(body: NewSession):
 def turn(sid: str, body: Turn):
     s = _get(sid)
     return {"messages": s.turn(body.text), "state": s.state()}
+
+
+@app.post("/api/sessions/{sid}/evidence")
+def add_evidence(sid: str, body: AddEvidence):
+    s = _get(sid)
+    return {"messages": s.add_evidence(body.id), "state": s.state()}
 
 
 @app.get("/api/sessions/{sid}")

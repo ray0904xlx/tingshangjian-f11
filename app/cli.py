@@ -37,9 +37,13 @@ def show_state(s):
     print("-" * 60)
     print(f"程序：{bar}")
     print(f"提示：{st['stage']['hint']}")
+    if st["prep_done"]:
+        mine = "、".join(f"{e['id']}{e['name']}{'✓' if e['presented'] else ''}" for e in st["evidence"] if e["owned"])
+        extra = "、".join(f"{e['id']}{e['name']}" for e in st["evidence"] if not e["owned"])
+        print(f"證物：{mine or '（無）'}")
+        if extra:
+            print(f"證物補充：{extra}（輸入 /加入 原證1 可加入）")
     if s.stage.key == "EVIDENCE":
-        ev = "、".join(f"{e['id']}{e['name']}{'✓' if e['presented'] else ''}" for e in st["evidence"])
-        print(f"證物：{ev}")
         print(f"證人：{st['witness']}（{'已具結' if st['witness_sworn'] else '尚未傳喚'}）")
     print("-" * 60)
 
@@ -61,6 +65,9 @@ def main():
         if text in ("/q", "/quit", "exit"):
             print("已離開。")
             return
+        if text.startswith("/加入"):
+            show(s.add_evidence(text.replace("/加入", "").strip()))
+            continue
         if text == "/重來":
             s = CourtSession(load_case("rent_deposit_01"), get_provider())
             show(s.start())

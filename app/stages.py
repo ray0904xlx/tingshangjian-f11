@@ -20,7 +20,13 @@ class Stage:
     user_hint: str             # F13：「現在是什麼程序、你可以做什麼」
     goal: str                  # 給 LLM 判斷 stage_done 的完成條件
     max_turns: int             # 回合上限，避免卡關
-    opening: Callable = field(compare=False)  # 進入階段時審判長的固定台詞
+    opening: Callable = field(compare=False)  # 進入階段時的固定台詞
+    speaker: str = "judge"                     # 誰說開場白
+
+
+def _open_prep(c):
+    return ("開庭前準備。請問你手上有哪些證據可以提出？例如租約、匯款紀錄、照片、對話紀錄等，"
+            "用自己的話說明就可以。")
 
 
 def _open_identity(c):
@@ -53,6 +59,10 @@ def _open_closed(c):
 
 
 STAGES = [
+    Stage("PREP", "開庭前準備", ("clerk",),
+          "書記官正在確認你要提出哪些證據。請說出你手上有的證據，例如「我有匯款紀錄和入住時拍的照片」。",
+          "由程式比對原告提到的證物，不交給 AI 判斷。",
+          2, _open_prep, "clerk"),
     Stage("IDENTITY", "核對身分", ("judge", "clerk"),
           "審判長正在核對你的身分。請陳述你的姓名、出生年月日與住所。",
           "原告說出自己的姓名（與案件資料相符）就算完成，stage_done 設為 true；出生年月日或住所不完整也不用追問門牌，教學上不需要。",
