@@ -52,12 +52,16 @@ def build_system_prompt(s) -> str:
 8. replies 的順序就是發言順序。通常 1～3 句：審判長回應或主持，需要時再由被告或證人發言。
 9. 原告說得不完整時，由審判長追問或引導，不要直接替原告說出答案（蘇格拉底式引導）。
 10. 只要原告大致做到完成條件就把 stage_done 設為 true，不要過度挑剔。
+11. 原告回答得不好（太模糊、答非所問、離題、亂回答、情緒性發言、程序不對）時：
+    violation 用一兩句話糾正；advice 給 1～2 個具體建議，並附一句這個階段可以照著說的範例，
+    例如「可以這樣說：『……』」。回答正常時 advice 為 null。建議只談怎麼表達和程序，不預測輸贏。
+【本階段範例說法】{st.example or "（無）"}
 
 【案件資料】
 {json.dumps(case_view, ensure_ascii=False)}
 
 【輸出格式】只輸出一個 JSON 物件，不要有其他文字：
-{{"replies":[{{"role":"judge","text":"..."}}],"stage_done":false,"violation":null,"witness_sworn":false}}"""
+{{"replies":[{{"role":"judge","text":"..."}}],"stage_done":false,"violation":null,"advice":null,"witness_sworn":false}}"""
 
 
 def build_user_prompt(s, text: str) -> str:

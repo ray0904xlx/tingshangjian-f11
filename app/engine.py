@@ -56,6 +56,7 @@ class CourtSession:
         self.presented = []               # 已提出的證物編號
         self.witness_sworn = False
         self.violations = 0
+        self.advice_count = 0             # 給過幾次建議（之後 F17 回饋報告可用）
         self.scratch = {}                 # 給 mock 記錄狀態用
         self.finished = False
         self.evidence_ids = {e["id"] for e in case["evidence"]}
@@ -108,8 +109,11 @@ class CourtSession:
         # 1) 規則檢查：違規就由審判長提醒，不呼叫 AI、不算回合
         rule_violation = self._check_rules(text)
         if rule_violation:
+            msg, advice = rule_violation
             self.violations += 1
-            out.append(self._say("judge", rule_violation, "violation"))
+            out.append(self._say("judge", msg, "violation"))
+            out.append(self._say("judge", advice, "advice"))
+            self.advice_count += 1
             return out
 
         # 2) 呼叫 AI
@@ -126,10 +130,17 @@ class CourtSession:
         if result["violation"]:
             self.violations += 1
             out.append(self._say("judge", result["violation"], "violation"))
+        advice = result["advice"]
+        if result["violation"] and not advice:
+            advice = self._default_advice()        # 有糾正就一定附建議
+        if advice:
+            self.advice_count += 1
         if result["witness_sworn"]:
             self.witness_sworn = True
         for r in result["replies"]:
             out.append(self._say(r["role"], r["text"]))
+        if advice:
+            out.append(self._say("judge", advice, "advice"))
 
         if self.stage.key == "EVIDENCE":
             for eid in find_evidence_ids(text):
@@ -177,6 +188,7 @@ class CourtSession:
             "witness": self.case["witness"]["name"],
             "witness_sworn": self.witness_sworn,
             "violations": self.violations,
+            "advice_count": self.advice_count,
             "finished": self.finished,
         }
 
@@ -195,13 +207,22 @@ class CourtSession:
         """F13 簡易版：用規則抓得到的錯誤，就不交給 AI 判斷。"""
         for eid in find_evidence_ids(text):
             if eid not in self.evidence_ids:
+                mine = "、".join(self.owned) or "（目前沒有）"
                 return (f"原告，卷內沒有「{eid}」這項證物。開庭時只能引用已經提出到法院的證據，"
-                        f"不能提出不存在的證物。")
+                        f"不能提出不存在的證物。",
+                        f"你目前可以提出的證物是：{mine}。可以直接點右邊「我的證物」帶入，"
+                        f"或這樣說：「提出原證3入住照片，證明紗窗在入住前就破了。」")
             if eid in self.plaintiff_ids and eid not in self.owned:
                 e = self.evidence[eid]
-                return (f"原告，你在開庭前沒有說要提出「{eid}{e['name']}」。"
-                        f"如果需要，請先從右邊「證物補充」把它加入證物清單。")
+                return (f"原告，你在開庭前沒有說要提出「{eid}{e['name']}」。",
+                        f"先到右邊「證物補充」按「加入證物清單」，再說一次「提出{eid}{e['name']}」。"
+                        f"提證物時順便說它要證明什麼，例如：{e.get('why', '')}")
         return None
+
+    def _default_advice(self) -> str:
+        ex = self.stage.example
+        tip = f"現在是「{self.stage.name}」：{self.stage.user_hint}"
+        return tip + (f" 可以這樣說：「{ex}」" if ex else "")
 
     GENERIC_EVIDENCE = ["錄音", "錄影", "影片", "發票", "診斷書", "存證信函", "估價單"]
 
@@ -249,6 +270,7 @@ class CourtSession:
         violation = result.get("violation") or None
         if not replies and not violation:
             replies = [{"role": "judge", "text": "請原告繼續陳述。"}]
+        advice = str(result.get("advice") or "").strip()[:400] or None
         return {"replies": replies, "stage_done": bool(result.get("stage_done")),
                 "violation": violation, "witness_sworn": bool(result.get("witness_sworn")),
-                "notice": result.get("notice")}
+                "notice": result.get("notice"), "advice": advice}

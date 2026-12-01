@@ -24,7 +24,8 @@ def mock_respond(s, text: str) -> dict:
         if c["plaintiff"]["name"] in text:
             return {"replies": [r("judge", "好。")], "stage_done": True}
         return {"replies": [r("judge", "請原告先說出你的姓名，再陳述出生年月日及住所。")],
-                "stage_done": False}
+                "stage_done": False, "violation": "原告，現在是核對身分，請先回答你是誰。",
+                "advice": f"核對身分只要清楚說出姓名、出生年月日和住所就好。可以這樣說：「{s.stage.example}」"}
 
     if key == "CLAIMS":
         pc = c["plaintiff_claim"]
@@ -33,7 +34,9 @@ def mock_respond(s, text: str) -> dict:
                     "stage_done": True}
         return {"replies": [r("judge", "原告，訴之聲明要具體說明你請求法院判決被告做什麼、金額多少，"
                                        f"例如：「{pc['example']}」請再陳述一次。")],
-                "stage_done": False}
+                "stage_done": False,
+                "advice": "訴之聲明要包含三件事：向誰請求（被告）、請求什麼（返還押金）、金額多少（3萬元）。"
+                          f"再簡短說理由。可以這樣說：「{s.stage.example}」"}
 
     if key == "ISSUES":
         if _has(text, NO_OPINION):
@@ -71,6 +74,9 @@ def mock_respond(s, text: str) -> dict:
             return {"replies": replies, "stage_done": True, "witness_sworn": sworn}
         if not replies:
             replies.append(r("judge", "請具體說明要提出的證物編號（例如「原證1」），或聲請詢問證人。"))
+            return {"replies": replies, "stage_done": False, "witness_sworn": sworn,
+                    "advice": "調查證據時，說出證物編號和它要證明什麼，或聲請傳喚證人。"
+                              f"可以這樣說：「{s.stage.example}」或「聲請傳喚證人王小美。」"}
         return {"replies": replies, "stage_done": False, "witness_sworn": sworn}
 
     if key == "ARGUMENT":
@@ -84,6 +90,10 @@ def mock_respond(s, text: str) -> dict:
             reply = issue["defendant_rebuttal"]
         else:
             reply = "我還是認為原告沒有好好維護房子，押金不應該退。"
+            return {"replies": [r("defendant", reply), r("judge", "原告對被告的說法有無回應？說完請表示「沒有補充」。")],
+                    "stage_done": False,
+                    "advice": "辯論時要針對爭點說，例如牆面泛黃是不是正常損耗、紗窗是不是本來就壞了，"
+                              f"並引用證物或契約條文。可以這樣說：「{s.stage.example}」"}
         return {"replies": [r("defendant", reply), r("judge", "原告對被告的說法有無回應？說完請表示「沒有補充」。")],
                 "stage_done": False}
 

@@ -21,6 +21,8 @@ def show(msgs):
             continue  # 使用者自己打的字不再重複印
         if m["kind"] == "violation":
             head, code = "⚠ 審判長提醒", "31"
+        elif m["kind"] == "advice":
+            head, code = "💡 審判長的建議", "32"
         elif m["kind"] == "system":
             head, code = "（系統）", "90"
         else:
